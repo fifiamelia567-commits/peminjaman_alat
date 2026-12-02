@@ -3,47 +3,88 @@
 session_start();
 require_once __DIR__ . '/config/database.php';
 
-if (isset($_SESSION['id_user'])) {
-    header('Location: index.php');
-    exit;
+$dashboard = [
+    'admin' => 'admin/dashboard.php',
+    'petugas' => 'petugas/dashboard.php',
+    'peminjam' => 'peminjam/dashboard.php'
+];
+
+// Jika sudah login, arahkan sesuai role
+if (isset($_SESSION['id_user'], $_SESSION['role'])) {
+    $roleLogin = $_SESSION['role'];
+
+    if (isset($dashboard[$roleLogin])) {
+        header('Location: ' . $dashboard[$roleLogin]);
+        exit;
+    }
 }
 
 $error = '';
 
+$usernameValue = '';
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
+    $usernameValue = $username;
+
     if ($username === '' || $password === '') {
-        $error = 'Username dan password wajib diisi.';
+        $error = 'Semua kolom wajib diisi.';
     } else {
-        $stmt = $pdo->prepare("
-            SELECT id_user, nama_lengkap, username, password, role, status
-            FROM users
-            WHERE username = ?
-            LIMIT 1
-        ");
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
 
-        if ($user && $user['status'] === 'aktif') {
-            $passwordHash = hash('sha256', $password);
+        try {
+            $stmt = $pdo->prepare("
+                SELECT
+                    id_user,
+                    nama_lengkap,
+                    username,
+                    password,
+                    role,
+                    status
+                FROM users
+                WHERE username = ?
+                LIMIT 1
+            ");
 
-            if (hash_equals($user['password'], $passwordHash)) {
-                session_regenerate_id(true);
+            $stmt->execute([$username]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-                $_SESSION['id_user'] = $user['id_user'];
-                $_SESSION['nama_lengkap'] = $user['nama_lengkap'];
-                $_SESSION['username'] = $user['username'];
-                $_SESSION['role'] = $user['role'];
-
-                header('Location: index.php');
-                exit;
-            } else {
+            if (!$user) {
                 $error = 'Username atau password salah.';
+            } elseif ($user['status'] !== 'aktif') {
+                $error = 'Akun tidak aktif. Hubungi administrator.';
+            } else {
+
+                $passwordHash = hash('sha256', $password);
+
+                if (hash_equals($user['password'], $passwordHash)) {
+
+                    session_regenerate_id(true);
+
+                    $_SESSION['id_user'] = $user['id_user'];
+                    $_SESSION['nama_lengkap'] = $user['nama_lengkap'];
+                    $_SESSION['username'] = $user['username'];
+                    $_SESSION['role'] = $user['role'];
+
+                    $_SESSION['user'] = [
+                        'id_user' => $user['id_user'],
+                        'nama_lengkap' => $user['nama_lengkap'],
+                        'username' => $user['username'],
+                        'role' => $user['role']
+                    ];
+
+                    header('Location: ' . $dashboard[$user['role']]);
+                    exit;
+
+                } else {
+                    $error = 'Username atau password salah.';
+                }
             }
-        } else {
-            $error = 'Akun tidak ditemukan atau tidak aktif.';
+
+        } catch (PDOException $e) {
+            $error = 'Terjadi kesalahan saat menghubungkan database.';
         }
     }
 }
@@ -54,10 +95,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
 <title>Login | InventarisKu</title>
 
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <style>
@@ -79,13 +123,13 @@ body {
 .login-wrapper {
     width: 100%;
     max-width: 1050px;
-    min-height: 620px;
+    min-height: 650px;
     display: grid;
     grid-template-columns: 1fr 1fr;
     background: #fff;
     border-radius: 28px;
     overflow: hidden;
-    box-shadow: 0 25px 80px rgba(29, 41, 70, .10);
+    box-shadow: 0 25px 80px rgba(29,41,70,.10);
 }
 
 .login-left {
@@ -215,14 +259,14 @@ body {
 }
 
 .login-right {
-    padding: 55px;
+    padding: 45px 55px;
     display: flex;
     flex-direction: column;
     justify-content: center;
 }
 
 .login-title {
-    margin-bottom: 35px;
+    margin-bottom: 28px;
 }
 
 .login-title h2 {
@@ -263,15 +307,18 @@ body {
     padding-left: 15px;
 }
 
-.form-control {
+.form-control,
+.form-select {
     border: none;
     padding: 14px 12px;
     font-size: 13px;
     box-shadow: none !important;
 }
 
-.form-control:focus {
+.form-control:focus,
+.form-select:focus {
     border: none;
+    box-shadow: none;
 }
 
 .password-toggle {
@@ -311,7 +358,7 @@ body {
 }
 
 .login-note {
-    margin-top: 30px;
+    margin-top: 25px;
     text-align: center;
     font-size: 11px;
     color: #9ba3b5;
@@ -375,6 +422,7 @@ body {
             <div class="brand-icon">
                 <i class="bi bi-box-seam"></i>
             </div>
+
             <div>
                 <h5>InventarisKu</h5>
                 <small>Sistem Peminjaman Alat</small>
@@ -382,8 +430,11 @@ body {
         </div>
 
         <div class="hero-text">
-            <h1>Kelola alat.<br>
-                Kelola peminjaman.</h1>
+
+            <h1>
+                Kelola alat.<br>
+                Kelola peminjaman.
+            </h1>
 
             <p>
                 Sistem pengelolaan inventaris dan peminjaman alat
@@ -393,11 +444,13 @@ body {
             <div class="illustration">
                 <div class="illustration-box">
                     <i class="bi bi-boxes"></i>
+
                     <div class="small-icon">
                         <i class="bi bi-check2-circle"></i>
                     </div>
                 </div>
             </div>
+
         </div>
 
         <div class="left-footer">
@@ -409,23 +462,37 @@ body {
     <div class="login-right">
 
         <div class="login-title">
+
             <h2>Selamat datang!</h2>
-            <p>Masuk ke akun Anda untuk melanjutkan.</p>
+
+            <p>
+                Masuk ke akun Anda untuk melanjutkan.
+            </p>
+
         </div>
 
         <?php if ($error !== ''): ?>
+
             <div class="alert alert-danger">
                 <i class="bi bi-exclamation-circle me-2"></i>
-                <?= htmlspecialchars($error) ?>
+
+                <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?>
             </div>
+
         <?php endif; ?>
 
         <form method="POST" action="login.php">
 
-            <div class="mb-4">
-                <label class="form-label">Username</label>
+            <!-- USERNAME -->
+
+            <div class="mb-3">
+
+                <label class="form-label">
+                    Username
+                </label>
 
                 <div class="input-group">
+
                     <span class="input-group-text">
                         <i class="bi bi-person"></i>
                     </span>
@@ -434,16 +501,25 @@ body {
                            name="username"
                            class="form-control"
                            placeholder="Masukkan username"
+                           value="<?= htmlspecialchars($usernameValue, ENT_QUOTES, 'UTF-8') ?>"
                            autocomplete="username"
                            required
                            autofocus>
+
                 </div>
+
             </div>
 
+            <!-- PASSWORD -->
+
             <div class="mb-4">
-                <label class="form-label">Password</label>
+
+                <label class="form-label">
+                    Password
+                </label>
 
                 <div class="input-group">
+
                     <span class="input-group-text">
                         <i class="bi bi-lock"></i>
                     </span>
@@ -459,22 +535,35 @@ body {
                     <button type="button"
                             class="password-toggle"
                             onclick="togglePassword()">
+
                         <i class="bi bi-eye" id="eyeIcon"></i>
+
                     </button>
+
                 </div>
+
             </div>
 
+            <!-- BUTTON LOGIN -->
+
             <button type="submit" class="login-btn">
+
                 Masuk ke Dashboard
+
                 <i class="bi bi-arrow-right"></i>
+
             </button>
 
         </form>
 
         <div class="login-note">
+
             &copy; <?= date('Y') ?> InventarisKu
+
             <br>
+
             Sistem Peminjaman Alat
+
         </div>
 
     </div>
@@ -483,15 +572,20 @@ body {
 
 <script>
 function togglePassword() {
+
     const password = document.getElementById('password');
     const eyeIcon = document.getElementById('eyeIcon');
 
     if (password.type === 'password') {
+
         password.type = 'text';
         eyeIcon.classList.replace('bi-eye', 'bi-eye-slash');
+
     } else {
+
         password.type = 'password';
         eyeIcon.classList.replace('bi-eye-slash', 'bi-eye');
+
     }
 }
 </script>

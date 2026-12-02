@@ -2,28 +2,26 @@
 <?php
 session_start();
 
+$dashboard = [
+    'admin' => 'admin/dashboard.php',
+    'petugas' => 'petugas/dashboard.php',
+    'peminjam' => 'peminjam/dashboard.php'
+];
+
 if (!isset($_SESSION['id_user'])) {
     header('Location: login.php');
     exit;
 }
 
-switch ($_SESSION['role']) {
-    case 'admin':
-        header('Location: admin/dashboard.php');
-        break;
+$role = $_SESSION['role'] ?? '';
 
-    case 'petugas':
-        header('Location: petugas/dashboard.php');
-        break;
+if (!isset($dashboard[$role])) {
+    session_unset();
+    session_destroy();
 
-    case 'peminjam':
-        header('Location: peminjam/dashboard.php');
-        break;
-
-    default:
-        session_destroy();
-        header('Location: login.php');
-        break;
+    header('Location: login.php');
+    exit;
 }
 
+header('Location: ' . $dashboard[$role]);
 exit;

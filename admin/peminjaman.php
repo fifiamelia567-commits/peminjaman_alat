@@ -9,30 +9,62 @@ function e($v) {
 
 $pesan = '';
 $warnaPesan = 'success';
+$idStrukPeminjaman = 0;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
-        $id = (int)$_POST['id_peminjaman'];
-        $petugas = (int)$_SESSION['id_user'];
+        $aksi = $_POST['aksi'] ?? '';
+        $id = (int)($_POST['id_peminjaman'] ?? 0);
+        $petugas = (int)($_SESSION['id_user'] ?? 0);
 
-        if ($_POST['aksi'] === 'setujui') {
+        if ($id <= 0) {
+            throw new RuntimeException('ID peminjaman tidak valid.');
+        }
+
+        if ($aksi === 'hapus') {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("SELECT status FROM peminjaman WHERE id_peminjaman = ? FOR UPDATE");
+            $stmt->execute([$id]);
+            $statusHapus = $stmt->fetchColumn();
+
+            if ($statusHapus === false) {
+                throw new RuntimeException('Data peminjaman tidak ditemukan.');
+            }
+            if (!in_array($statusHapus, ['dikembalikan', 'ditolak'], true)) {
+                throw new RuntimeException('Hanya peminjaman yang sudah selesai atau ditolak yang dapat dihapus.');
+            }
+
+            $stmt = $pdo->prepare("DELETE FROM pengembalian WHERE id_peminjaman = ?");
+            $stmt->execute([$id]);
+            $stmt = $pdo->prepare("DELETE FROM peminjaman_unit WHERE id_peminjaman = ?");
+            $stmt->execute([$id]);
+            $stmt = $pdo->prepare("DELETE FROM peminjaman WHERE id_peminjaman = ?");
+            $stmt->execute([$id]);
+            $pdo->commit();
+
+            $pesan = 'Data peminjaman yang sudah selesai berhasil dihapus.';
+        } elseif ($aksi === 'setujui') {
             $stmt = $pdo->prepare("CALL sp_setujui_peminjaman(?,?)");
             $stmt->execute([$id, $petugas]);
 
             while ($stmt->nextRowset()) {}
 
             $pesan = 'Peminjaman berhasil disetujui.';
-        }
-
-        if ($_POST['aksi'] === 'tolak') {
+            $idStrukPeminjaman = $id;
+        } elseif ($aksi === 'tolak') {
             $stmt = $pdo->prepare("CALL sp_tolak_peminjaman(?,?,?)");
-            $stmt->execute([$id, $petugas, trim($_POST['catatan'])]);
+            $stmt->execute([$id, $petugas, trim((string)($_POST['catatan'] ?? ''))]);
 
             while ($stmt->nextRowset()) {}
 
             $pesan = 'Peminjaman berhasil ditolak.';
+        } else {
+            throw new RuntimeException('Aksi peminjaman tidak dikenal.');
         }
-    } catch (PDOException $ex) {
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         $pesan = 'Proses gagal. ' . $ex->getMessage();
         $warnaPesan = 'danger';
     }
@@ -55,10 +87,25 @@ $sql = "
 $params = [];
 
 if ($cari !== '') {
-    $sql .= " AND (u.nama_lengkap LIKE ? OR a.nama_alat LIKE ? OR a.kode_alat LIKE ?)";
-    $params[] = "%$cari%";
-    $params[] = "%$cari%";
-    $params[] = "%$cari%";
+    $sql .= " AND (
+        u.nama_lengkap LIKE ?
+        OR a.nama_alat LIKE ?
+        OR a.kode_alat LIKE ?
+        OR a.barcode LIKE ?
+        OR EXISTS (
+            SELECT 1
+            FROM unit_alat unit
+            WHERE unit.id_alat = a.id_alat
+              AND (
+                  unit.kode_aset LIKE ?
+                  OR unit.barcode_pabrik LIKE ?
+                  OR unit.serial_number LIKE ?
+              )
+        )
+    )";
+    for ($i = 0; $i < 7; $i++) {
+        $params[] = "%$cari%";
+    }
 }
 
 if ($status !== '') {
@@ -77,6 +124,11 @@ adminHeader('Peminjaman');
 
 <?php if ($pesan): ?>
 <div class="alert alert-<?= e($warnaPesan) ?>"><?= e($pesan) ?></div>
+<?php if ($idStrukPeminjaman > 0): ?>
+    <a class="btn btn-sm btn-outline-primary mb-3"
+       href="../struk.php?jenis=peminjaman&amp;id=<?= $idStrukPeminjaman ?>"
+       target="_blank" rel="noopener">Buka Struk Peminjaman</a>
+<?php endif; ?>
 <?php endif; ?>
 
 <div class="card-custom">
@@ -84,7 +136,9 @@ adminHeader('Peminjaman');
 
     <form method="GET" class="row g-2 mb-4">
         <div class="col-md-6">
-            <input name="cari" class="form-control" placeholder="Cari peminjam atau alat..."
+            <input name="cari" class="form-control"
+                   placeholder="Scan barcode atau cari peminjam/kode alat..."
+                   autocomplete="off"
                    value="<?= e($cari) ?>">
         </div>
         <div class="col-md-3">
@@ -176,8 +230,24 @@ adminHeader('Peminjaman');
                                     </div>
                                 </div>
                             </div>
+                        <?php elseif ($d['status'] === 'disetujui'): ?>
+                            <a class="btn btn-sm btn-outline-primary"
+                               href="../struk.php?jenis=peminjaman&amp;id=<?= (int)$d['id_peminjaman'] ?>"
+                               target="_blank" rel="noopener">Struk Pinjam</a>
+                            <div class="small text-secondary mt-1">Masih dipinjam; tidak dapat dihapus.</div>
                         <?php else: ?>
-                            <span class="text-secondary small">Selesai diproses</span>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <?php if ($d['status'] === 'dikembalikan'): ?>
+                                    <a class="btn btn-sm btn-outline-primary"
+                                       href="../struk.php?jenis=peminjaman&amp;id=<?= (int)$d['id_peminjaman'] ?>"
+                                       target="_blank" rel="noopener">Struk Pinjam</a>
+                                <?php endif; ?>
+                                <form method="POST" onsubmit="return confirm('Hapus data peminjaman yang sudah selesai?')">
+                                    <input type="hidden" name="aksi" value="hapus">
+                                    <input type="hidden" name="id_peminjaman" value="<?= (int)$d['id_peminjaman'] ?>">
+                                    <button class="btn btn-sm btn-outline-danger">Hapus</button>
+                                </form>
+                            </div>
                         <?php endif; ?>
                     </td>
                 </tr>

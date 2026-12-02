@@ -245,7 +245,7 @@ function adminHeader($judul)
         <i class="bi bi-grid"></i><span>Dashboard</span>
     </a>
 
-    <a href="alat.php" class="menu-link active">
+    <a href="alat.php" class="menu-link <?= basename($_SERVER['PHP_SELF']) === 'alat.php' ? 'active' : '' ?>">
         <i class="bi bi-box-seam"></i><span>Data Alat</span>
     </a>
 
@@ -279,6 +279,10 @@ function adminHeader($judul)
 
     <a href="log_aktivitas.php" class="menu-link">
         <i class="bi bi-clock-history"></i><span>Log Aktivitas</span>
+    </a>
+
+    <a href="backup.php" class="menu-link <?= basename($_SERVER['PHP_SELF']) === 'backup.php' ? 'active' : '' ?>">
+        <i class="bi bi-database"></i><span>Backup & Restore</span>
     </a>
 
     <a href="../logout.php" class="menu-link logout">

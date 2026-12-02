@@ -220,9 +220,16 @@ $kategori = $pdo->query("
 $masterAlat = $pdo->query("
     SELECT
         a.id_alat,
+        a.kode_alat,
         a.nama_alat,
+        a.barcode,
+        a.stok,
+        a.kondisi,
+        a.keterangan,
         a.id_kategori,
-        k.nama_kategori
+        k.nama_kategori,
+        (SELECT COUNT(*) FROM unit_alat u WHERE u.id_alat = a.id_alat) AS jumlah_unit,
+        (SELECT COUNT(*) FROM peminjaman p WHERE p.id_alat = a.id_alat) AS jumlah_peminjaman
     FROM alat a
     LEFT JOIN kategori k ON k.id_kategori = a.id_kategori
     ORDER BY a.nama_alat
@@ -266,6 +273,8 @@ if ($cari !== '') {
             u.kode_aset LIKE ?
             OR u.barcode_pabrik LIKE ?
             OR u.serial_number LIKE ?
+            OR a.kode_alat LIKE ?
+            OR a.barcode LIKE ?
             OR a.nama_alat LIKE ?
             OR k.nama_kategori LIKE ?
             OR u.lokasi LIKE ?
@@ -275,7 +284,7 @@ if ($cari !== '') {
 
     $keyword = '%' . $cari . '%';
 
-    for ($i = 0; $i < 7; $i++) {
+    for ($i = 0; $i < 9; $i++) {
         $params[] = $keyword;
     }
 }
@@ -307,6 +316,32 @@ foreach ($unit as $u) {
         'kode' => $u['kode_aset'],
         'nama' => $u['nama_alat'],
         'kategori' => $u['nama_kategori'] ?? '-',
+        'lokasi' => $u['lokasi'] ?? '-',
+        'kelompok' => $u['kelompok_meja'] ?? '-'
+    ];
+}
+
+$unitKategoriCetak = $pdo->query("
+    SELECT
+        u.kode_aset,
+        u.lokasi,
+        u.kelompok_meja,
+        a.nama_alat,
+        a.id_kategori,
+        k.nama_kategori
+    FROM unit_alat u
+    INNER JOIN alat a ON a.id_alat = u.id_alat
+    LEFT JOIN kategori k ON k.id_kategori = a.id_kategori
+    ORDER BY u.id_unit DESC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+$labelDataKategori = [];
+foreach ($unitKategoriCetak as $u) {
+    $labelDataKategori[] = [
+        'kode' => $u['kode_aset'],
+        'nama' => $u['nama_alat'],
+        'kategori' => $u['nama_kategori'] ?? '-',
+        'kategoriId' => (int)$u['id_kategori'],
         'lokasi' => $u['lokasi'] ?? '-',
         'kelompok' => $u['kelompok_meja'] ?? '-'
     ];
@@ -386,15 +421,82 @@ foreach ($unit as $u) {
 <!-- JUDUL -->
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
     <div>
-        <h4 class="fw-bold mb-1">Inventaris Unit Alat</h4>
         <div class="text-secondary">
             Kelola identitas setiap barang menggunakan kode aset unik.
         </div>
     </div>
 
-    <button class="btn btn-purple" type="button" id="btnTambah">
-        <i class="bi bi-plus-lg me-1"></i> Tambah Unit
-    </button>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-primary" href="barang.php?tambah=1">
+            <i class="bi bi-plus-lg me-1"></i> Tambah Barang
+        </a>
+        <a class="btn btn-light border" href="barang.php">Kelola Data Barang</a>
+        <button class="btn btn-purple" type="button" id="btnTambah">
+            <i class="bi bi-plus-lg me-1"></i> Tambah Unit
+        </button>
+    </div>
+</div>
+
+<!-- CRUD JENIS BARANG -->
+<div class="card-custom mb-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <h5 class="fw-bold mb-1">Data Jenis Barang</h5>
+            <div class="text-secondary small">Tambah, edit, dan hapus jenis barang dari halaman Data Alat.</div>
+        </div>
+        <a class="btn btn-outline-primary btn-sm" href="barang.php">
+            <i class="bi bi-list-ul me-1"></i> Kelola Lengkap
+        </a>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Kode</th>
+                    <th>Nama Barang</th>
+                    <th>Kategori</th>
+                    <th>Barcode</th>
+                    <th>Stok</th>
+                    <th>Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($masterAlat as $m): ?>
+                <?php
+                $bolehHapusMaster = (int)$m['stok'] === 0
+                    && (int)$m['jumlah_unit'] === 0
+                    && (int)$m['jumlah_peminjaman'] === 0;
+                ?>
+                <tr>
+                    <td><?= e($m['kode_alat']) ?></td>
+                    <td class="fw-semibold"><?= e($m['nama_alat']) ?></td>
+                    <td><?= e($m['nama_kategori'] ?? '-') ?></td>
+                    <td><?= e($m['barcode'] ?? '-') ?></td>
+                    <td><?= (int)$m['stok'] ?></td>
+                    <td class="text-nowrap">
+                        <a class="btn btn-sm btn-light border text-primary"
+                           href="barang.php?edit=<?= (int)$m['id_alat'] ?>">
+                            <i class="bi bi-pencil"></i> Edit
+                        </a>
+                        <form method="POST" action="barang.php" class="d-inline"
+                              onsubmit="return confirm('Hapus jenis barang ini?')">
+                            <input type="hidden" name="aksi" value="hapus">
+                            <input type="hidden" name="id_alat" value="<?= (int)$m['id_alat'] ?>">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                    title="<?= $bolehHapusMaster ? 'Hapus jenis barang' : 'Masih memiliki stok, unit, atau riwayat; klik untuk melihat alasannya.' ?>">
+                                <i class="bi bi-trash"></i> Hapus
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            <?php if (!$masterAlat): ?>
+                <tr><td colspan="6" class="text-center text-secondary py-4">Belum ada data barang.</td></tr>
+            <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <!-- STATISTIK -->
@@ -504,7 +606,7 @@ foreach ($unit as $u) {
                    name="cari"
                    class="form-control"
                    value="<?= e($cari) ?>"
-                   placeholder="Kode aset, nama, barcode, serial...">
+                   placeholder="Scan atau cari kode aset, barcode, nama, serial...">
         </div>
 
         <div class="col-md-2 d-flex align-items-end gap-2">
@@ -762,8 +864,6 @@ foreach ($unit as $u) {
                            autocomplete="off"
                            required>
 
-                    <input type="hidden" name="kategori_id" value="<?= $filterKategori ?>">
-
                     <button type="submit" class="btn btn-purple w-100 mt-3">
                         Cari Unit
                     </button>
@@ -922,6 +1022,11 @@ document.addEventListener('DOMContentLoaded', function() {
         JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
     ) ?>;
 
+    const dataKategoriCetak = <?= json_encode(
+        $labelDataKategori,
+        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+    ) ?>;
+
     document.getElementById('btnCetakSemua').addEventListener('click', function() {
         cetakLabel(semuaData);
     });
@@ -938,19 +1043,23 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     document.getElementById('btnCetakKategori').addEventListener('click', function() {
-        const kategoriId = <?= (int)$filterKategori ?>;
+        const kategoriId = Number(document.querySelector('select[name="kategori_id"]').value);
 
         if (kategoriId <= 0) {
             alert('Pilih kategori terlebih dahulu pada filter kategori.');
             return;
         }
 
-        if (semuaData.length === 0) {
+        const data = dataKategoriCetak.filter(function(item) {
+            return item.kategoriId === kategoriId;
+        });
+
+        if (data.length === 0) {
             alert('Tidak ada unit pada kategori ini.');
             return;
         }
 
-        cetakLabel(semuaData);
+        cetakLabel(data);
     });
 });
 
@@ -985,7 +1094,7 @@ function cetakLabel(data) {
                 <div class="sekolah">SMK PGRI 2 PONOROGO</div>
                 <div class="nama">${escapeHTML(item.nama)}</div>
                 <div class="kode">${escapeHTML(item.kode)}</div>
-                <svg id="barcode${index}"></svg>
+                <svg class="barcode" id="barcode${index}" aria-label="Barcode CODE128 kode aset"></svg>
                 <div class="detail">${escapeHTML(item.lokasi || '-')}</div>
                 <div class="detail">${escapeHTML(item.kelompok || '-')}</div>
             </div>
@@ -1037,7 +1146,7 @@ function cetakLabel(data) {
                     width: 50mm;
                     height: 25mm;
                     border: 1px dashed #aaa;
-                    padding: 2mm;
+                    padding: 1mm;
                     text-align: center;
                     overflow: hidden;
                     display: flex;
@@ -1048,13 +1157,13 @@ function cetakLabel(data) {
                 }
 
                 .sekolah {
-                    font-size: 7px;
+                    font-size: 6px;
                     font-weight: bold;
                     margin-bottom: 1px;
                 }
 
                 .nama {
-                    font-size: 9px;
+                    font-size: 8px;
                     font-weight: bold;
                     max-width: 100%;
                     overflow: hidden;
@@ -1062,17 +1171,18 @@ function cetakLabel(data) {
                 }
 
                 .kode {
-                    font-size: 10px;
+                    font-size: 9px;
                     font-weight: bold;
                 }
 
-                svg {
-                    width: 42mm;
-                    height: 8mm;
+                .barcode {
+                    width: 46mm;
+                    height: 10mm;
+                    flex: 0 0 10mm;
                 }
 
                 .detail {
-                    font-size: 6px;
+                    font-size: 4px;
                 }
 
                 @media print {
@@ -1088,7 +1198,8 @@ function cetakLabel(data) {
         </head>
         <body>
             <div class="toolbar">
-                <button onclick="window.print()">Cetak Label</button>
+                <button id="btnCetakLabel" onclick="window.print()" disabled>Cetak Label</button>
+                <div id="statusLabel" role="status">Menyiapkan barcode CODE128...</div>
             </div>
 
             <div class="container-label">
@@ -1099,15 +1210,29 @@ function cetakLabel(data) {
                 const data = ${jsonData};
 
                 window.onload = function() {
+                    const status = document.getElementById('statusLabel');
+                    const tombolCetak = document.getElementById('btnCetakLabel');
+
+                    if (typeof JsBarcode !== 'function') {
+                        status.textContent = 'Gagal memuat generator barcode. Periksa koneksi internet lalu cetak ulang.';
+                        status.style.color = '#b42318';
+                        return;
+                    }
+
                     data.forEach(function(item, index) {
                         JsBarcode('#barcode' + index, item.kode, {
                             format: 'CODE128',
-                            width: 1.3,
-                            height: 28,
+                            width: 1.5,
+                            height: 38,
                             displayValue: false,
-                            margin: 0
+                            margin: 0,
+                            marginLeft: 12,
+                            marginRight: 12
                         });
                     });
+
+                    status.textContent = 'Barcode garis CODE128 siap dicetak.';
+                    tombolCetak.disabled = false;
                 };
             <\/script>
         </body>

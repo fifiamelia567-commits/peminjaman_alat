@@ -36,6 +36,11 @@ CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_ajukan_peminjaman` (IN `p_id_use
         SET MESSAGE_TEXT = 'Jumlah peminjaman harus lebih dari 0';
     END IF;
 
+    IF p_jumlah > 3 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Maksimal 3 unit barang dalam satu pengajuan';
+    END IF;
+
     IF p_tgl_kembali < p_tgl_pinjam THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Tanggal kembali tidak valid';

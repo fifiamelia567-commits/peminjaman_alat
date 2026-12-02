@@ -17,9 +17,7 @@ Aplikasi berbasis web untuk mengelola inventaris barang, pendataan unit alat, pe
 - Menampilkan informasi peminjaman dan pengembalian.
 
 ### 2. Manajemen Data Alat
-- Menambah data alat.
-- Mengedit data alat.
-- Menghapus data alat.
+- CRUD jenis barang dan pengelolaan unit inventaris secara terpisah.
 - Mengelola kategori dan kondisi alat.
 - Mencari data alat.
 
@@ -38,18 +36,29 @@ Aplikasi berbasis web untuk mengelola inventaris barang, pendataan unit alat, pe
 - Mencetak semua label inventaris.
 - Mencetak label berdasarkan kategori.
 - Mencetak label berdasarkan pilihan unit.
-- Menampilkan kode aset dan barcode pada label.
+- Menampilkan barcode garis CODE128 untuk dibaca Google Lens dan scanner fisik.
 
 ### 6. Peminjaman dan Pengembalian
 - Mengajukan peminjaman alat.
+- Maksimal 3 unit barang per pengajuan dan 3 pengajuan aktif per peminjam.
 - Mengelola persetujuan peminjaman.
 - Mencatat pengembalian alat.
 - Memantau status peminjaman.
+- Mencetak struk peminjaman setelah disetujui dan struk pengembalian setelah diproses.
 
 ### 7. Hak Akses Pengguna
 - Admin
 - Petugas
 - Peminjam
+- CRUD akun; akun yang masih memiliki riwayat transaksi dinonaktifkan agar riwayat tetap terjaga.
+
+### 8. Backup dan Restore
+- Admin dapat mengunduh backup database lengkap dalam format SQL.
+- Admin dapat memulihkan database dari file backup InventarisKu.
+- Sistem membuat backup otomatis sementara sebelum restore dan mencoba memulihkannya jika restore gagal.
+- Buka menu **Backup & Restore** pada panel admin untuk mengunduh atau memulihkan backup.
+- Restore mengganti isi database saat ini; konfirmasi dengan mengetik `PULIHKAN`.
+- XAMPP harus menyediakan `mysqldump` dan `mysql` pada folder `mysql/bin` (atau atur environment variable `MYSQL_BIN_DIR`).
 
 ## Teknologi yang Digunakan
 
@@ -117,6 +126,7 @@ $pdo = new PDO($dsn, $user, $pass, [
 Aplikasi mendukung penggunaan scanner barcode fisik yang terhubung ke komputer. Scanner bekerja dengan mengirimkan hasil pemindaian sebagai input keyboard.
 
 Setiap unit barang menggunakan kode aset unik agar dapat dibedakan dari unit lainnya, meskipun memiliki jenis barang yang sama.
+Label cetak menggunakan barcode garis CODE128 berisi kode aset. Ukuran barcode dan ruang kosong di sisi barcode dioptimalkan agar lebih mudah dipindai dengan Google Lens maupun scanner fisik.
 
 Contoh kode aset:
 

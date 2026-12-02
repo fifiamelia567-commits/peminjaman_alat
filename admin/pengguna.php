@@ -8,10 +8,13 @@ function e($v) {
 }
 
 $pesan = '';
+$jenisPesan = 'info';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
-        if ($_POST['aksi'] === 'tambah') {
+        $aksi = $_POST['aksi'] ?? '';
+
+        if ($aksi === 'tambah') {
             $password = hash('sha256', $_POST['password']);
 
             $stmt = $pdo->prepare("
@@ -32,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pesan = 'Pengguna berhasil ditambahkan.';
         }
 
-        elseif ($_POST['aksi'] === 'edit') {
+        elseif ($aksi === 'edit') {
             $stmt = $pdo->prepare("
                 UPDATE users SET
                     nama_lengkap = ?,
@@ -66,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pesan = 'Pengguna berhasil diperbarui.';
         }
 
-        elseif ($_POST['aksi'] === 'status') {
+        elseif ($aksi === 'status') {
             $stmt = $pdo->prepare("
                 UPDATE users SET status = ?
                 WHERE id_user = ?
@@ -78,23 +81,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             $pesan = 'Status pengguna berhasil diubah.';
+        } elseif ($aksi === 'hapus') {
+            $idUser = (int)($_POST['id_user'] ?? 0);
+            if ($idUser <= 0) {
+                throw new RuntimeException('Pengguna yang akan dihapus tidak valid.');
+            }
+            if ($idUser === (int)($_SESSION['id_user'] ?? 0)) {
+                throw new RuntimeException('Akun yang sedang digunakan tidak dapat dihapus.');
+            }
+
+            $stmt = $pdo->prepare("SELECT role, status FROM users WHERE id_user = ?");
+            $stmt->execute([$idUser]);
+            $target = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$target) {
+                throw new RuntimeException('Pengguna tidak ditemukan.');
+            }
+
+            if ($target['role'] === 'admin' && $target['status'] === 'aktif') {
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM users
+                    WHERE role = 'admin' AND status = 'aktif' AND id_user <> ?
+                ");
+                $stmt->execute([$idUser]);
+                if ((int)$stmt->fetchColumn() === 0) {
+                    throw new RuntimeException('Admin aktif terakhir tidak dapat dihapus.');
+                }
+            }
+
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM peminjaman WHERE id_user = ?");
+            $stmt->execute([$idUser]);
+            $jumlahPeminjaman = (int)$stmt->fetchColumn();
+
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM pengembalian WHERE id_petugas = ?");
+            $stmt->execute([$idUser]);
+            $jumlahPengembalian = (int)$stmt->fetchColumn();
+
+            if ($jumlahPeminjaman > 0 || $jumlahPengembalian > 0) {
+                throw new RuntimeException('Pengguna memiliki riwayat transaksi. Nonaktifkan akun agar riwayat tetap tersimpan.');
+            }
+
+            $stmt = $pdo->prepare("DELETE FROM users WHERE id_user = ?");
+            $stmt->execute([$idUser]);
+            $pesan = 'Pengguna berhasil dihapus.';
+            $jenisPesan = 'success';
+        } else {
+            throw new RuntimeException('Aksi pengguna tidak dikenali.');
         }
 
+    } catch (RuntimeException $ex) {
+        $pesan = $ex->getMessage();
+        $jenisPesan = 'warning';
     } catch (PDOException $ex) {
         $pesan = 'Gagal. Username mungkin sudah digunakan.';
+        $jenisPesan = 'danger';
     }
 }
 
 $data = $pdo->query("
-    SELECT * FROM users
-    ORDER BY id_user DESC
+    SELECT
+        u.*,
+        (SELECT COUNT(*) FROM peminjaman p WHERE p.id_user = u.id_user) AS jumlah_peminjaman,
+        (SELECT COUNT(*) FROM pengembalian pg WHERE pg.id_petugas = u.id_user) AS jumlah_pengembalian
+    FROM users u
+    ORDER BY u.id_user DESC
 ")->fetchAll();
+$jumlahAdminAktif = (int)$pdo->query("
+    SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'aktif'
+")->fetchColumn();
 
 adminHeader('Data Pengguna');
 ?>
 
 <?php if ($pesan): ?>
-<div class="alert alert-info"><?= e($pesan) ?></div>
+<div class="alert alert-<?= e($jenisPesan) ?>"><?= e($pesan) ?></div>
 <?php endif; ?>
 
 <div class="card-custom">
@@ -155,6 +215,25 @@ adminHeader('Data Pengguna');
                                     title="Ubah status"
                                     onclick="return confirm('Ubah status akun ini?')">
                                 <i class="bi bi-toggle2-on"></i>
+                            </button>
+                        </form>
+                        <?php
+                        $alasanTidakBisaHapus = '';
+                        if ((int)$u['id_user'] === (int)($_SESSION['id_user'] ?? 0)) {
+                            $alasanTidakBisaHapus = 'Akun yang sedang digunakan tidak dapat dihapus.';
+                        } elseif ((int)$u['jumlah_peminjaman'] > 0 || (int)$u['jumlah_pengembalian'] > 0) {
+                            $alasanTidakBisaHapus = 'Akun memiliki riwayat transaksi; nonaktifkan akun.';
+                        } elseif ($u['role'] === 'admin' && $u['status'] === 'aktif' && $jumlahAdminAktif <= 1) {
+                            $alasanTidakBisaHapus = 'Admin aktif terakhir tidak dapat dihapus.';
+                        }
+                        ?>
+                        <form method="POST" class="d-inline"
+                              onsubmit="return confirm('Hapus pengguna ini?')">
+                            <input type="hidden" name="aksi" value="hapus">
+                            <input type="hidden" name="id_user" value="<?= (int)$u['id_user'] ?>">
+                            <button class="btn btn-sm btn-light border text-danger"
+                                    title="<?= e($alasanTidakBisaHapus ?: 'Hapus pengguna') ?>">
+                                <i class="bi bi-trash"></i>
                             </button>
                         </form>
                     </td>

@@ -9,6 +9,7 @@ function e($v) {
 
 $pesan = '';
 $warna = 'success';
+$idStrukPengembalian = 0;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -31,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  ($hasil['hari_terlambat'] ?? 0) .
                  '. Denda: Rp ' .
                  number_format((float)($hasil['denda'] ?? 0), 0, ',', '.');
+        $idStrukPengembalian = (int)$_POST['id_peminjaman'];
 
     } catch (PDOException $ex) {
         $pesan = 'Pengembalian gagal. ' . $ex->getMessage();
@@ -63,6 +65,11 @@ adminHeader('Pengembalian');
 
 <?php if ($pesan): ?>
 <div class="alert alert-<?= e($warna) ?>"><?= e($pesan) ?></div>
+<?php if ($idStrukPengembalian > 0): ?>
+    <a class="btn btn-sm btn-outline-primary mb-3"
+       href="../struk.php?jenis=pengembalian&amp;id=<?= $idStrukPengembalian ?>"
+       target="_blank" rel="noopener">Buka Struk Pengembalian</a>
+<?php endif; ?>
 <?php endif; ?>
 
 <div class="card-custom mb-4">
@@ -153,6 +160,7 @@ adminHeader('Pengembalian');
                     <th>Kondisi</th>
                     <th>Terlambat</th>
                     <th>Denda</th>
+                    <th>Struk</th>
                 </tr>
             </thead>
             <tbody>
@@ -165,6 +173,11 @@ adminHeader('Pengembalian');
                     <td><?= e(ucwords($r['kondisi_kembali'])) ?></td>
                     <td><?= e($r['hari_terlambat']) ?> hari</td>
                     <td>Rp <?= number_format((float)$r['denda'], 0, ',', '.') ?></td>
+                    <td>
+                        <a class="btn btn-sm btn-outline-primary"
+                           href="../struk.php?jenis=pengembalian&amp;id=<?= (int)$r['id_peminjaman'] ?>"
+                           target="_blank" rel="noopener">Cetak Struk</a>
+                    </td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
